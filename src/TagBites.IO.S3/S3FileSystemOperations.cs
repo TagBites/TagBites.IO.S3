@@ -286,9 +286,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     }
     public async Task<IFileSystemStructureLinkInfo> UpdateMetadataAsync(FileSystemStructureLink link, IFileSystemLinkMetadata metadata)
     {
-        var obj = await _storageClient.GetObjectAsync(_bucketName, link.FullName);
-        // The object was just successfully fetched, so response is never null here.
-        return GetInfo(obj)!;
+        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, link.FullName);
+        // The link being updated necessarily exists.
+        return GetInfo(link.FullName, response)!;
     }
 
     private static IFileSystemStructureLinkInfo? GetInfo(string fullName, GetObjectMetadataResponse response)
@@ -300,16 +300,6 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             return new DirectoryInfo(fullName, response);
 
         return new FileInfo(fullName, response);
-    }
-    private static IFileSystemStructureLinkInfo? GetInfo(GetObjectResponse response)
-    {
-        if (response == null)
-            return null;
-
-        if (response.Key.EndsWith("/"))
-            return new DirectoryInfo(response);
-
-        return new FileInfo(response);
     }
     private static IFileSystemStructureLinkInfo GetInfo(S3Object response)
     {
@@ -337,14 +327,6 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         public FileHash Hash { get; }
         public long Length { get; }
 
-        public FileInfo(GetObjectResponse response)
-        {
-            FullName = response.Key;
-            CreationTime = response.LastModified;
-            LastWriteTime = response.LastModified;
-            Length = response.ContentLength;
-            Hash = GetHash(response.ETag);
-        }
         public FileInfo(S3Object response)
         {
             FullName = response.Key;
@@ -383,12 +365,6 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         public bool IsHidden => false;
         public bool IsReadOnly => false;
 
-        public DirectoryInfo(GetObjectResponse response)
-        {
-            FullName = response.Key;
-            CreationTime = response.LastModified;
-            LastWriteTime = response.LastModified;
-        }
         public DirectoryInfo(S3Object response)
         {
             FullName = response.Key;
