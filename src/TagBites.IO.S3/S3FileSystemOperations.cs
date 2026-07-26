@@ -100,7 +100,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             InputStream = stream,
             DisablePayloadSigning = _disablePayloadSigning
         };
-        var result = await _storageClient.PutObjectAsync(request);
+        await _storageClient.PutObjectAsync(request);
 
         var response = await _storageClient.GetObjectMetadataAsync(_bucketName, file.FullName);
         return new FileInfo(file.FullName, response);
@@ -141,7 +141,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             DisablePayloadSigning = _disablePayloadSigning
         };
 
-        var result = await _storageClient.PutObjectAsync(request);
+        await _storageClient.PutObjectAsync(request);
 
         var metadataRequest = new GetObjectMetadataRequest
         {
@@ -234,12 +234,15 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
                 BucketName = _bucketName,
                 Prefix = directoryFullName,
             };
+            // No Delimiter is set, so this lists every descendant at any depth (CommonPrefixes is
+            // only populated when a Delimiter is set) - any other key under the prefix means the
+            // directory is not empty, including keys nested in subdirectories.
             var response = await _storageClient.ListObjectsV2Async(request);
 
-            if (response.S3Objects?.Any(x => x.Key != directoryFullName) == true || response.CommonPrefixes?.Any() == true)
+            if (response.S3Objects?.Any(x => x.Key != directoryFullName) == true)
                 throw new IOException("Folder is not empty.");
 
-            var _ = await _storageClient.DeleteObjectAsync(_bucketName, directoryFullName);
+            await _storageClient.DeleteObjectAsync(_bucketName, directoryFullName);
         }
     }
 
@@ -311,7 +314,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
     private string GetCorrectDirectoryFullName(string directoryFullName) => directoryFullName.TrimEnd(DirectorySeparator) + DirectorySeparator;
 
-    public void Dispose() => _storageClient?.Dispose();
+    public void Dispose() => _storageClient.Dispose();
 
     private class FileInfo : IFileLinkInfo
     {
