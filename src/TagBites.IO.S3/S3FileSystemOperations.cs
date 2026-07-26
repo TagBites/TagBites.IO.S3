@@ -90,6 +90,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     }
     public async Task<IFileLinkInfo> WriteFileAsync(FileLink file, Stream stream, bool overwrite)
     {
+        if (!overwrite && await FileExistsAsync(file.FullName))
+            throw new IOException($"Unable to create a new file. File already exists: {file.FullName}");
+
         var request = new PutObjectRequest
         {
             BucketName = _bucketName,
@@ -104,11 +107,26 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     }
     public async Task<IFileLinkInfo> MoveFileAsync(FileLink source, FileLink destination, bool overwrite)
     {
+        if (!overwrite && await FileExistsAsync(destination.FullName))
+            throw new IOException($"Unable to move a new file. File already exists: {destination.FullName}");
+
         await _storageClient.CopyObjectAsync(_bucketName, source.FullName, _bucketName, destination.FullName);
         await _storageClient.DeleteObjectAsync(_bucketName, source.FullName);
 
         var response = await _storageClient.GetObjectMetadataAsync(_bucketName, destination.FullName);
         return new FileInfo(destination.FullName, response);
+    }
+    private async Task<bool> FileExistsAsync(string fullName)
+    {
+        try
+        {
+            await _storageClient.GetObjectMetadataAsync(_bucketName, fullName);
+            return true;
+        }
+        catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
     }
     public async Task DeleteFileAsync(FileLink file) => await _storageClient.DeleteObjectAsync(_bucketName, file.FullName);
 
