@@ -216,6 +216,11 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
                         Objects = response.S3Objects.Select(x => new KeyVersion() { Key = x.Key }).ToList()
                     };
                     var deleteResponse = await _storageClient.DeleteObjectsAsync(deleteRequest);
+                    if (deleteResponse.DeleteErrors is { Count: > 0 })
+                    {
+                        var keys = string.Join(", ", deleteResponse.DeleteErrors.Select(x => x.Key));
+                        throw new IOException($"Failed to delete {deleteResponse.DeleteErrors.Count} object(s) while deleting directory: {keys}");
+                    }
                 }
 
                 continuationToken = response.NextContinuationToken;
