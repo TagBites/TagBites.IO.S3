@@ -343,8 +343,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             CreationTime = response.LastModified;
             LastWriteTime = response.LastModified;
             Length = response.ContentLength;
-            // Every S3 object has an ETag, so TrimETag never returns null here.
-            Hash = new FileHash(FileHashAlgorithm.Md5, TrimETag(response.ETag)!);
+            Hash = GetHash(response.ETag);
         }
         public FileInfo(S3Object response)
         {
@@ -352,8 +351,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             CreationTime = response.LastModified;
             LastWriteTime = response.LastModified;
             Length = response.Size ?? 0;
-            // Every S3 object has an ETag, so TrimETag never returns null here.
-            Hash = new FileHash(FileHashAlgorithm.Md5, TrimETag(response.ETag)!);
+            Hash = GetHash(response.ETag);
         }
         public FileInfo(string fullName, GetObjectMetadataResponse response)
         {
@@ -361,12 +359,19 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             CreationTime = response.LastModified;
             LastWriteTime = response.LastModified;
             Length = response.ContentLength;
-            // Every S3 object has an ETag, so TrimETag never returns null here.
-            Hash = new FileHash(FileHashAlgorithm.Md5, TrimETag(response.ETag)!);
+            Hash = GetHash(response.ETag);
         }
 
-        // Some S3-compatible servers (e.g. MinIO) leave quotes in the ETag that AWS strips.
-        private static string? TrimETag(string? etag) => etag?.Trim('"');
+        // A multipart upload's ETag has the form "<hash>-<partCount>" and is not the MD5 of the
+        // object's content, unlike a single-part upload's ETag - treat it as unknown instead of
+        // mislabeling it (FileHash also strips '-' from the value, which would corrupt it further).
+        private static FileHash GetHash(string? etag)
+        {
+            var value = etag?.Trim('"');
+            return string.IsNullOrEmpty(value) || value.Contains('-')
+                ? FileHash.Empty
+                : new FileHash(FileHashAlgorithm.Md5, value);
+        }
     }
     private class DirectoryInfo : IFileSystemStructureLinkInfo
     {
