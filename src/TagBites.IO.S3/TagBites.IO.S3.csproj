@@ -32,7 +32,6 @@
 
   <PropertyGroup>
     <RootNamespace>TagBites.IO.S3</RootNamespace>
-    <LangVersion>10</LangVersion>
   </PropertyGroup>
 
   <!-- References -->
