@@ -294,14 +294,14 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         if (response == null)
             return null;
 
-        if (fullName.EndsWith("/"))
+        if (fullName.EndsWith("/", StringComparison.Ordinal))
             return new DirectoryInfo(fullName, response);
 
         return new FileInfo(fullName, response);
     }
     private static IFileSystemStructureLinkInfo GetInfo(S3Object response)
     {
-        if (response.Key.EndsWith("/"))
+        if (response.Key.EndsWith("/", StringComparison.Ordinal))
             return new DirectoryInfo(response);
 
         return new FileInfo(response);
