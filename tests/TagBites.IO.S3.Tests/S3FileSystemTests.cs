@@ -27,7 +27,7 @@ public class S3FileSystemTests
     [Fact]
     public void Create_NullBucketName_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => S3FileSystem.Create(ServiceUrl, AccessKey, SecretKey, null));
+        Assert.Throws<ArgumentNullException>(() => S3FileSystem.Create(ServiceUrl, AccessKey, SecretKey, null!));
     }
 
     [Fact]
@@ -49,6 +49,6 @@ public class S3FileSystemTests
     [Fact]
     public void CreateCloudflareR2FileSystem_NullBucketName_Throws()
     {
-        Assert.Throws<ArgumentNullException>(() => S3FileSystem.CreateCloudflareR2FileSystem("account-id", AccessKey, SecretKey, null));
+        Assert.Throws<ArgumentNullException>(() => S3FileSystem.CreateCloudflareR2FileSystem("account-id", AccessKey, SecretKey, null!));
     }
 }
