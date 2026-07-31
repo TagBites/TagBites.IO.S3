@@ -1,54 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Package info -->
-  <PropertyGroup>
-    <PackageId>TagBites.IO.S3</PackageId>
-    <Product>TagBites.IO.S3</Product>
-    <Title>TagBites.IO.S3</Title>
-
-    <Description>Amazon S3 and S3-compatible storage (e.g. Cloudflare R2) file system support for TagBites.IO. Browse, read and write an S3 bucket through the same FileSystem API used for local disk and other storages.</Description>
-    <PackageTags>file;files;system;filesystem;sync;C#;s3;storage;cloudflare;r2</PackageTags>
-
-    <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
-    <PackageIconUrl>https://www.tagbites.com/io/icon.png</PackageIconUrl>
-
-    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-
-    <RepositoryType>git</RepositoryType>
-    <RepositoryUrl>https://github.com/TagBites/TagBites.IO.S3.git</RepositoryUrl>
-  </PropertyGroup>
-
   <!-- Targets -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <Nullable>enable</Nullable>
+    <RootNamespace>TagBites.IO.S3</RootNamespace>
   </PropertyGroup>
 
   <!-- Build -->
   <PropertyGroup>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!-- Package info -->
   <PropertyGroup>
-    <RootNamespace>TagBites.IO.S3</RootNamespace>
+    <Description>Amazon S3 and S3-compatible storage (e.g. Cloudflare R2) file system support for TagBites.IO. Browse, read and write an S3 bucket through the same FileSystem API used for local disk and other storages.</Description>
+    <PackageTags>file;files;filesystem;storage;sync;s3;aws;minio;cloudflare-r2</PackageTags>
+    <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
   </PropertyGroup>
 
   <!-- References -->
-  <Choose>
-    <When Condition="'$(SolutionName)' == 'TagBites.IO-dev'">
-      <ItemGroup>
-        <ProjectReference Include="$(SolutionDir)\src\TagBites.IO\TagBites.IO.csproj" />
-      </ItemGroup>
-    </When>
-    <Otherwise>
-      <ItemGroup>
-        <PackageReference Include="TagBites.IO" Version="1.3.13" />
-      </ItemGroup>
-    </Otherwise>
-  </Choose>
-
   <ItemGroup>
+    <ProjectReference Include="$(SolutionDir)\src\TagBites.IO\TagBites.IO.csproj" Condition="$(SolutionName.EndsWith('-dev'))" />
+    <PackageReference Include="TagBites.IO" Version="1.3.13" Condition="!$(SolutionName.EndsWith('-dev'))" />
     <PackageReference Include="AWSSDK.S3" Version="4.0.100.2" />
   </ItemGroup>
 
