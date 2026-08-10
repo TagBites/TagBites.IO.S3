@@ -15,7 +15,7 @@ public class S3FileSystem
     /// <returns>An S3 file system contains the procedures that are used to perform file and directory operations.</returns>
     public static FileSystem Create(string serviceUrl, string accessKey, string secretKey, string bucketName)
     {
-        return new FileSystem(new S3FileSystemOperations(serviceUrl, accessKey, secretKey, bucketName), FileSystemFlags.IsDirectoryAsPrefix);
+        return new FileSystem(new S3FileSystemOperations(serviceUrl, accessKey, secretKey, bucketName));
     }
 
     /// <summary>

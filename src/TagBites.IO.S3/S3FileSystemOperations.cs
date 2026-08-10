@@ -5,7 +5,7 @@ using Amazon.S3.Model;
 using TagBites.IO.Operations;
 
 namespace TagBites.IO.S3;
-internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSystemMetadataSupport, IDisposable
+internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSystemFeatureSupport, IDisposable
 {
     private readonly string _bucketName;
     private readonly IAmazonS3 _storageClient;
@@ -17,13 +17,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     public string Kind => "s3";
     public string Name => _bucketName;
 
-    #region IFileSystemOperationsMetadataSupport
-
-    bool IFileSystemMetadataSupport.SupportsIsHiddenMetadata => false;
-    bool IFileSystemMetadataSupport.SupportsIsReadOnlyMetadata => false;
-    bool IFileSystemMetadataSupport.SupportsLastWriteTimeMetadata => false;
-
-    #endregion
+    FileSystemOperationsFeatures IFileSystemFeatureSupport.Features => FileSystemOperationsFeatures.ConcurrentWriteOperations;
 
     public S3FileSystemOperations(string serviceUrl, string accessKey, string secretKey, string bucketName)
     {
