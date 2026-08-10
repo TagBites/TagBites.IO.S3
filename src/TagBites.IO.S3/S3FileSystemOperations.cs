@@ -36,6 +36,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
     public async Task<IFileSystemStructureLinkInfo?> GetLinkInfoAsync(string fullName)
     {
+        if (ToKey(fullName).Length == 0)
+            return new DirectoryInfo(fullName);
+
         try
         {
             return await GetLinkInfoCoreAsync(fullName);
@@ -66,43 +69,43 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     }
     private async Task<IFileSystemStructureLinkInfo?> GetLinkInfoCoreAsync(string fullName)
     {
-        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, fullName);
+        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, ToKey(fullName));
         return GetInfo(fullName, response);
     }
 
     public async Task ReadFileAsync(FileLink file, Stream stream)
     {
-        var response = await _storageClient.GetObjectAsync(_bucketName, file.FullName);
+        var response = await _storageClient.GetObjectAsync(_bucketName, ToKey(file.FullName));
         await using var responseStream = response.ResponseStream;
         await responseStream.CopyToAsync(stream);
         stream.Seek(0, SeekOrigin.Begin);
     }
     public async Task<IFileLinkInfo> WriteFileAsync(FileLink file, Stream stream, bool overwrite)
     {
-        if (!overwrite && await FileExistsAsync(file.FullName))
+        if (!overwrite && await FileExistsAsync(ToKey(file.FullName)))
             throw new IOException($"Unable to create a new file. File already exists: {file.FullName}");
 
         var request = new PutObjectRequest
         {
             BucketName = _bucketName,
-            Key = file.FullName,
+            Key = ToKey(file.FullName),
             InputStream = stream,
             DisablePayloadSigning = _disablePayloadSigning
         };
         await _storageClient.PutObjectAsync(request);
 
-        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, file.FullName);
+        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, ToKey(file.FullName));
         return new FileInfo(file.FullName, response);
     }
     public async Task<IFileLinkInfo> MoveFileAsync(FileLink source, FileLink destination, bool overwrite)
     {
-        if (!overwrite && await FileExistsAsync(destination.FullName))
+        if (!overwrite && await FileExistsAsync(ToKey(destination.FullName)))
             throw new IOException($"Unable to move a new file. File already exists: {destination.FullName}");
 
-        await _storageClient.CopyObjectAsync(_bucketName, source.FullName, _bucketName, destination.FullName);
-        await _storageClient.DeleteObjectAsync(_bucketName, source.FullName);
+        await _storageClient.CopyObjectAsync(_bucketName, ToKey(source.FullName), _bucketName, ToKey(destination.FullName));
+        await _storageClient.DeleteObjectAsync(_bucketName, ToKey(source.FullName));
 
-        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, destination.FullName);
+        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, ToKey(destination.FullName));
         return new FileInfo(destination.FullName, response);
     }
     private async Task<bool> FileExistsAsync(string fullName)
@@ -117,7 +120,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             return false;
         }
     }
-    public async Task DeleteFileAsync(FileLink file) => await _storageClient.DeleteObjectAsync(_bucketName, file.FullName);
+    public async Task DeleteFileAsync(FileLink file) => await _storageClient.DeleteObjectAsync(_bucketName, ToKey(file.FullName));
 
     public async Task<IFileSystemStructureLinkInfo> CreateDirectoryAsync(DirectoryLink directory)
     {
@@ -126,7 +129,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         {
             BucketName = _bucketName,
             Key = directoryFullName,
-            InputStream = new MemoryStream(Array.Empty<byte>()), // Provide an empty stream
+            InputStream = new MemoryStream([]), // Provide an empty stream
             DisablePayloadSigning = _disablePayloadSigning
         };
 
@@ -159,9 +162,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             var listResponse = await _storageClient.ListObjectsV2Async(listRequest);
 
             // See GetLinksAsync for why S3Objects can be null (not just empty) on some servers.
-            foreach (var s3Object in listResponse.S3Objects ?? new List<S3Object>())
+            foreach (var s3Object in listResponse.S3Objects ?? [])
             {
-                var destinationKey = destinationFullName + s3Object.Key.Substring(sourceFullName.Length);
+                var destinationKey = destinationFullName + s3Object.Key[sourceFullName.Length..];
                 await _storageClient.CopyObjectAsync(_bucketName, s3Object.Key, _bucketName, destinationKey);
                 await _storageClient.DeleteObjectAsync(_bucketName, s3Object.Key);
             }
@@ -258,13 +261,17 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
             // Some S3-compatible servers (e.g. MinIO) return null instead of an empty list here.
             if (response.S3Objects is { Count: > 0 })
-                result.AddRange(response.S3Objects.Where(x => x.Key != directoryFullName).Select(GetInfo));
+            {
+                result.AddRange(response.S3Objects
+                    .Where(x => x.Key != directoryFullName)
+                    .Select(x => GetInfo(CombineFullName(directory.FullName, x.Key.Substring(directoryFullName.Length)), x)));
+            }
 
             if (options is { Recursive: false, SearchForDirectories: true } && response.CommonPrefixes is { Count: > 0 })
             {
-                foreach (var linkFullName in response.CommonPrefixes)
+                foreach (var prefix in response.CommonPrefixes)
                 {
-                    var link = await GetLinkInfoAsync(linkFullName);
+                    var link = await GetLinkInfoAsync(CombineFullName(directory.FullName, prefix.Substring(directoryFullName.Length)));
                     if (link != null)
                         result.Add(link);
                 }
@@ -278,12 +285,12 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     }
     public async Task<IFileSystemStructureLinkInfo> UpdateMetadataAsync(FileSystemStructureLink link, IFileSystemLinkMetadata metadata)
     {
-        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, link.FullName);
+        var response = await _storageClient.GetObjectMetadataAsync(_bucketName, ToKey(link.FullName));
         // The link being updated necessarily exists.
         return GetInfo(link.FullName, response)!;
     }
 
-    private static IFileSystemStructureLinkInfo? GetInfo(string fullName, GetObjectMetadataResponse response)
+    private static IFileSystemStructureLinkInfo? GetInfo(string fullName, GetObjectMetadataResponse? response)
     {
         if (response == null)
             return null;
@@ -293,15 +300,21 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
         return new FileInfo(fullName, response);
     }
-    private static IFileSystemStructureLinkInfo GetInfo(S3Object response)
+    private static IFileSystemStructureLinkInfo GetInfo(string fullName, S3Object response)
     {
         if (response.Key.EndsWith("/", StringComparison.Ordinal))
-            return new DirectoryInfo(response);
+            return new DirectoryInfo(fullName, response);
 
-        return new FileInfo(response);
+        return new FileInfo(fullName, response);
     }
 
-    private string GetCorrectDirectoryFullName(string directoryFullName) => directoryFullName.TrimEnd(DirectorySeparator) + DirectorySeparator;
+    private string ToKey(string fullName) => fullName.TrimStart(DirectorySeparator);
+    private string CombineFullName(string parentFullName, string childName) => parentFullName.TrimEnd(DirectorySeparator) + DirectorySeparatorString + childName;
+    private string GetCorrectDirectoryFullName(string directoryFullName)
+    {
+        var key = ToKey(directoryFullName).TrimEnd(DirectorySeparator);
+        return key.Length == 0 ? key : key + DirectorySeparator;
+    }
 
     public void Dispose() => _storageClient.Dispose();
 
@@ -319,9 +332,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         public FileHash Hash { get; }
         public long Length { get; }
 
-        public FileInfo(S3Object response)
+        public FileInfo(string fullName, S3Object response)
         {
-            FullName = response.Key;
+            FullName = fullName;
             CreationTime = response.LastModified;
             LastWriteTime = response.LastModified;
             Length = response.Size ?? 0;
@@ -357,9 +370,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         public bool IsHidden => false;
         public bool IsReadOnly => false;
 
-        public DirectoryInfo(S3Object response)
+        public DirectoryInfo(string fullName, S3Object response)
         {
-            FullName = response.Key;
+            FullName = fullName;
             CreationTime = response.LastModified;
             LastWriteTime = response.LastModified;
         }
