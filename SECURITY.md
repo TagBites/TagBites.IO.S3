@@ -27,4 +27,4 @@ An access key and a secret key, held in memory for the lifetime of the file syst
 
 ### Endpoints
 
-The service URL is taken as given, which is what allows S3-compatible servers such as MinIO or Cloudflare R2. Point it only at endpoints you trust; the credentials are sent there.
+The service URL is taken as given, which is what allows S3-compatible servers such as MinIO or Cloudflare R2. Point it only at trusted endpoints. The credentials are sent there.
