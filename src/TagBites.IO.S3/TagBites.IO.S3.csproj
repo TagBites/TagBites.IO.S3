@@ -16,6 +16,7 @@
     <Description>Amazon S3 and S3-compatible storage (e.g. Cloudflare R2) file system support for TagBites.IO. Browse, read and write an S3 bucket through the same FileSystem API used for local disk and other storages.</Description>
     <PackageTags>file;files;filesystem;storage;sync;s3;aws;minio;cloudflare-r2</PackageTags>
     <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
 
   <!-- References -->
