@@ -16,7 +16,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     public string Kind => "s3";
     public string Name => _bucketName;
 
-    FileSystemOperationsFeatures IFileSystemFeatureSupport.Features => FileSystemOperationsFeatures.ConcurrentWriteOperations;
+    FileSystemOperationsFeatures IFileSystemFeatureSupport.Features => FileSystemOperationsFeatures.ConcurrentWriteOperations | FileSystemOperationsFeatures.RootedPaths;
 
     public S3FileSystemOperations(string serviceUrl, string accessKey, string secretKey, string bucketName)
     {
@@ -124,6 +124,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
     public async Task<IFileSystemStructureLinkInfo> CreateDirectoryAsync(DirectoryLink directory)
     {
         var directoryFullName = PathUtils.GetCorrectDirectoryFullName(directory.FullName);
+        if (directoryFullName.Length == 0)
+            return new DirectoryInfo(directory.FullName);
+
         var request = new PutObjectRequest
         {
             BucketName = _bucketName,
