@@ -302,6 +302,10 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
         return new FileInfo(fullName, response);
     }
+    private static DateTime? GetLastModified(S3Object response) =>
+        response.LastModified is { } value
+            ? new DateTime(value.Ticks - value.Ticks % TimeSpan.TicksPerSecond, value.Kind)
+            : null;
 
     public void Dispose() => _storageClient.Dispose();
 
@@ -322,8 +326,8 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         public FileInfo(string fullName, S3Object response)
         {
             FullName = fullName;
-            CreationTime = response.LastModified;
-            LastWriteTime = response.LastModified;
+            CreationTime = GetLastModified(response);
+            LastWriteTime = CreationTime;
             Length = response.Size ?? 0;
             Hash = GetHash(response.ETag);
         }
@@ -358,8 +362,8 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         public DirectoryInfo(string fullName, S3Object response)
         {
             FullName = fullName;
-            CreationTime = response.LastModified;
-            LastWriteTime = response.LastModified;
+            CreationTime = GetLastModified(response);
+            LastWriteTime = CreationTime;
         }
         public DirectoryInfo(string fullName, GetObjectMetadataResponse response)
         {
