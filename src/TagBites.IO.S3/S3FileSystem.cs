@@ -5,6 +5,9 @@ namespace TagBites.IO.S3;
 /// </summary>
 public class S3FileSystem
 {
+    private const string CloudflareR2HostSuffix = ".r2.cloudflarestorage.com";
+
+
     /// <summary>
     /// Creates an S3 file system.
     /// </summary>
@@ -28,6 +31,6 @@ public class S3FileSystem
     /// <returns>An S3 file system contains the procedures that are used to perform file and directory operations.</returns>
     public static FileSystem CreateCloudflareR2FileSystem(string accountId, string accessKey, string secretKey, string bucketName)
     {
-        return Create($"https://{accountId}.r2.cloudflarestorage.com", accessKey, secretKey, bucketName);
+        return Create(S3FileSystemOperations.HttpsSchemePrefix + accountId + CloudflareR2HostSuffix, accessKey, secretKey, bucketName);
     }
 }

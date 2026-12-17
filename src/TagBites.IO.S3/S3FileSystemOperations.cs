@@ -9,6 +9,8 @@ namespace TagBites.IO.S3;
 
 internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSystemFeatureSupport, IDisposable
 {
+    internal const string HttpsSchemePrefix = "https://";
+
     private readonly string _bucketName;
     private readonly IAmazonS3 _storageClient;
     private readonly bool _disablePayloadSigning;
@@ -30,7 +32,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
         _bucketName = bucketName ?? throw new ArgumentNullException(nameof(bucketName));
         // AWS4Signer rejects DisablePayloadSigning over plain HTTP.
-        _disablePayloadSigning = serviceUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        _disablePayloadSigning = serviceUrl.StartsWith(HttpsSchemePrefix, StringComparison.OrdinalIgnoreCase);
     }
 
 
@@ -45,25 +47,20 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         }
         catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotFound)
         {
-            if (Path.HasExtension(fullName))
+            var directoryFullName = PathUtils.GetCorrectDirectoryFullName(fullName);
+            var listResponse = await _storageClient.ListObjectsV2Async(new ListObjectsV2Request
+            {
+                BucketName = _bucketName,
+                Prefix = directoryFullName,
+                MaxKeys = 1
+            });
+
+            if (listResponse.S3Objects is not [var first, ..])
                 return null;
 
-            var correctFullName = PathUtils.GetCorrectDirectoryFullName(fullName);
-            try
-            {
-                return await GetLinkInfoCoreAsync(correctFullName);
-            }
-            catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-            {
-                var listResponse = await _storageClient.ListObjectsV2Async(new ListObjectsV2Request
-                {
-                    BucketName = _bucketName,
-                    Prefix = correctFullName,
-                    MaxKeys = 1
-                });
-
-                return listResponse.S3Objects is { Count: > 0 } ? new DirectoryInfo(fullName) : null;
-            }
+            return first.Key == directoryFullName
+                ? new DirectoryInfo(fullName, first)
+                : new DirectoryInfo(fullName);
         }
     }
     private async Task<IFileSystemStructureLinkInfo?> GetLinkInfoCoreAsync(string fullName)
@@ -150,6 +147,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         var sourceFullName = PathUtils.GetCorrectDirectoryFullName(source.FullName);
         var destinationFullName = PathUtils.GetCorrectDirectoryFullName(destination.FullName);
 
+        var hasMarkerObject = false;
         var isTruncated = true;
         string? continuationToken = null;
         while (isTruncated)
@@ -164,6 +162,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
 
             foreach (var s3Object in listResponse.S3Objects ?? [])
             {
+                hasMarkerObject |= s3Object.Key == sourceFullName;
                 var destinationKey = destinationFullName + s3Object.Key[sourceFullName.Length..];
                 await _storageClient.CopyObjectAsync(_bucketName, s3Object.Key, _bucketName, destinationKey);
                 await _storageClient.DeleteObjectAsync(_bucketName, s3Object.Key);
@@ -172,6 +171,9 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             continuationToken = listResponse.NextContinuationToken;
             isTruncated = listResponse.IsTruncated ?? false;
         }
+
+        if (!hasMarkerObject)
+            return new DirectoryInfo(destination.FullName);
 
         var metadataRequest = new GetObjectMetadataRequest
         {
@@ -242,6 +244,7 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         var isTruncated = true;
         string? continuationToken = null;
         var result = new List<IFileSystemStructureLinkInfo>();
+        var directoryKeys = new HashSet<string>();
 
         var delimiter = !options.Recursive ? PathUtils.DirectorySeparatorString : null;
         while (isTruncated)
@@ -258,16 +261,20 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
             // Some S3-compatible servers like MinIO return null instead of an empty list.
             if (response.S3Objects is { Count: > 0 })
             {
-                result.AddRange(response.S3Objects
-                    .Where(x => x.Key != directoryFullName)
-                    .Select(x => GetInfo(PathUtils.CombineFullName(directory.FullName, x.Key[directoryFullName.Length..]), x)));
+                foreach (var item in response.S3Objects.Where(x => x.Key != directoryFullName))
+                {
+                    AddParentDirectories(item.Key);
+
+                    if (!item.Key.EndsWith(PathUtils.DirectorySeparatorString, StringComparison.Ordinal) || directoryKeys.Add(item.Key))
+                        result.Add(GetInfo(GetFullName(item.Key), item));
+                }
             }
 
             if (options is { Recursive: false, SearchForDirectories: true } && response.CommonPrefixes is { Count: > 0 })
             {
                 foreach (var prefix in response.CommonPrefixes)
                 {
-                    var link = await GetLinkInfoAsync(PathUtils.CombineFullName(directory.FullName, prefix[directoryFullName.Length..]));
+                    var link = await GetLinkInfoAsync(GetFullName(prefix));
                     if (link != null)
                         result.Add(link);
                 }
@@ -278,6 +285,14 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         }
 
         return result;
+
+        void AddParentDirectories(string key)
+        {
+            for (var index = directoryFullName.Length; (index = key.IndexOf(PathUtils.DirectorySeparator, index)) >= 0 && index < key.Length - 1; index++)
+                if (options.SearchForDirectories && directoryKeys.Add(key[..(index + 1)]))
+                    result.Add(new DirectoryInfo(GetFullName(key[..(index + 1)])));
+        }
+        string GetFullName(string key) => PathUtils.CombineFullName(directory.FullName, key[directoryFullName.Length..]);
     }
     public async Task<IFileSystemStructureLinkInfo> UpdateMetadataAsync(FileSystemStructureLink link, IFileSystemLinkMetadata metadata)
     {
@@ -290,14 +305,14 @@ internal class S3FileSystemOperations : IFileSystemAsyncWriteOperations, IFileSy
         if (response == null)
             return null;
 
-        if (fullName.EndsWith("/", StringComparison.Ordinal))
+        if (fullName.EndsWith(PathUtils.DirectorySeparatorString, StringComparison.Ordinal))
             return new DirectoryInfo(fullName, response);
 
         return new FileInfo(fullName, response);
     }
     private static IFileSystemStructureLinkInfo GetInfo(string fullName, S3Object response)
     {
-        if (response.Key.EndsWith("/", StringComparison.Ordinal))
+        if (response.Key.EndsWith(PathUtils.DirectorySeparatorString, StringComparison.Ordinal))
             return new DirectoryInfo(fullName, response);
 
         return new FileInfo(fullName, response);
